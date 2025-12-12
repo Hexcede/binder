@@ -24,13 +24,36 @@ local function InstanceBinder<B>(constructor: Constructor<Instance, B>): Instanc
 
     local function BindIn(tag: string, container: Instance): Cleanup
         return Observe.Tagged(tag, function(instance: Instance)
-            return Observe.Property(instance, "Parent", function(parent: Instance?)
+            local cleanup: Cleanup?
+
+            local function updateAncestry()
                 if not instance:IsDescendantOf(container) then
                     return
                 end
 
-                return binder.Use(instance)
-            end)
+                if cleanup then
+                    cleanup()
+                end
+
+                local cleanupBinder = binder.Use(instance)
+
+                cleanup = function()
+                    cleanup = nil
+                    cleanupBinder()
+                end
+            end
+
+            local ancestryChangedConnection = instance.AncestryChanged:Connect(updateAncestry)
+
+            updateAncestry()
+
+            return function()
+                if cleanup then
+                    cleanup()
+                end
+
+                ancestryChangedConnection:Disconnect()
+            end
         end)
     end
 
