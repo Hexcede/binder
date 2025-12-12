@@ -137,6 +137,10 @@ local function GenericBinder<T, B>(constructor: Constructor<T, B>): Binder<T, B>
 
             isCleaned = true
 
+            if not refCounts[object] then
+                return
+            end
+
             -- Decrement the reference count for the object
             local refCount = refCounts[object] - 1
 
