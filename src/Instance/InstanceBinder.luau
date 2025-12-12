@@ -12,11 +12,31 @@ type Cleanup = Types.Cleanup
 type Constructor<T, B> = Types.Constructor<T, B>
 type Binder<T, B> = Types.Binder<T, B>
 type InstanceBinder<B> = Types.InstanceBinder<B>
+type Signal<T...> = Types.Signal<T...>
 
 local GenericBinder = require(script.Parent.Parent.Generic.GenericBinder)
 
+local WEAK_KEYS = table.freeze({ __mode = "k" })
+
 local function InstanceBinder<B>(constructor: Constructor<Instance, B>): InstanceBinder<B>
     local binder = GenericBinder(constructor)
+
+    -- A map of unique added/removed signals referencing a target instance
+    local signalReferences = setmetatable({}, WEAK_KEYS)
+
+    local function addSignalReference<T...>(instance: Instance, signal: Signal<T...>)
+        signalReferences[signal] = instance
+
+        return signal
+    end
+
+    local function GetAddedSignal(instance: Instance)
+        return addSignalReference(instance, binder.GetAddedSignal(instance))
+    end
+
+    local function GetRemovedSignal(instance: Instance)
+        return addSignalReference(instance, binder.GetRemovedSignal(instance))
+    end
 
     local function Bind(tag: string): Cleanup
         return Observe.Tagged(tag, binder.Use)
@@ -152,7 +172,7 @@ local function InstanceBinder<B>(constructor: Constructor<Instance, B>): Instanc
                     break
                 end
 
-                local addedConnection = binder.GetAddedSignal(current):Once(updateTarget)
+                local addedConnection = GetAddedSignal(current):Once(updateTarget)
 
                 table.insert(cleanups, function()
                     addedConnection:Disconnect()
@@ -185,8 +205,8 @@ local function InstanceBinder<B>(constructor: Constructor<Instance, B>): Instanc
 
         Use = binder.Use,
 
-        GetAddedSignal = binder.GetAddedSignal,
-        GetRemovedSignal = binder.GetRemovedSignal,
+        GetAddedSignal = GetAddedSignal,
+        GetRemovedSignal = GetRemovedSignal,
 
         Observe = binder.Observe,
 
