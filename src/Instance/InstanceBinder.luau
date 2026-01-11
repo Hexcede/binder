@@ -22,27 +22,11 @@ type Signal<T...> = Types.Signal<T...>
 
 local GenericBinder = require(script.Parent.Parent.Generic.GenericBinder)
 
-local WEAK_KEYS = table.freeze({ __mode = "k" })
-
 local function InstanceBinder<B>(constructor: Constructor<Instance, B>, lifetimeMapper: LifetimeMapper<Instance>?): InstanceBinder<B>
     local binder = GenericBinder(constructor, lifetimeMapper)
 
-    -- A map of unique added/removed signals referencing a target instance
-    local signalReferences = setmetatable({}, WEAK_KEYS)
-
-    local function addSignalReference<T...>(instance: Instance, signal: Signal<T...>)
-        signalReferences[signal] = instance
-
-        return signal
-    end
-
-    local function GetAddedSignal(instance: Instance)
-        return addSignalReference(instance, binder.GetAddedSignal(instance))
-    end
-
-    local function GetRemovedSignal(instance: Instance)
-        return addSignalReference(instance, binder.GetRemovedSignal(instance))
-    end
+    local GetAddedSignal = binder.GetAddedSignal
+    local GetRemovedSignal = binder.GetRemovedSignal
 
     local function BindTo(tag: string): Cleanup
         return Observe.Tagged(tag, binder.Bind)
