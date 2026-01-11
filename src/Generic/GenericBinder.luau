@@ -16,6 +16,8 @@ type Cleanup = Types.Cleanup
 
 type Lifetime = Types.Lifetime
 
+type LifetimeMapper<K> = Types.LifetimeMapper<K>
+
 type RefCounter<T> = Types.RefCounter<T>
 
 type Mapper<K, V> = Types.Mapper<K, V>
@@ -25,13 +27,13 @@ type Binder<T, B> = Types.Binder<T, B>
 
 local OwnedSignal = require(script.Parent.Parent.Owned.OwnedSignal)
 
-local function GenericBinder<T, B>(constructor: Constructor<T, B>, parentLifetime: Lifetime?): Binder<T, B>
-    local lifetime = Owned.Lifetime(parentLifetime)
+local function GenericBinder<T, B>(constructor: Constructor<T, B>, lifetimeMapper: LifetimeMapper<T>?): Binder<T, B>
+    local lifetimes: LifetimeMapper<T> = lifetimeMapper or Owned.LifetimeMapper(Owned.Lifetime())
 
-    local addedSignals = Owned.Mapper(lifetime, OwnedSignal)
-    local removedSignals = Owned.Mapper(lifetime, OwnedSignal)
+    local addedSignals = Owned.Mapper(lifetimes, OwnedSignal)
+    local removedSignals = Owned.Mapper(lifetimes, OwnedSignal)
 
-    local bindingsMapper = Owned.Mapper(lifetime, function(object: T, lifetime: Lifetime): Future<B>
+    local bindingsMapper = Owned.Mapper(lifetimes, function(object: T, lifetime: Lifetime): Future<B>
         local function fireAdded(binding: B)
             if addedSignals.Has(object) then
                 addedSignals.Add(object):Fire(binding)
@@ -119,7 +121,7 @@ local function GenericBinder<T, B>(constructor: Constructor<T, B>, parentLifetim
     end
 
     local function ObserveBinder(object: T, callback: (binder: B) -> Cleanup?): Cleanup
-        local binderLifetime = Owned.Lifetime(lifetime)
+        local binderLifetime = lifetimes.Use(object)
 
         local addedSignal = addedSignals.Use(object, binderLifetime)
         local removedSignal = removedSignals.Use(object, binderLifetime)

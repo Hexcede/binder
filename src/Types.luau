@@ -13,6 +13,7 @@ export type Future<T...> = Future.Future<T...>
 export type WeakMode = Owned.WeakMode
 
 export type Lifetime = Owned.Lifetime
+export type LifetimeMapper<K> = Owned.LifetimeMapper<K>
 export type Mapper<K, V> = Owned.Mapper<K, V>
 
 export type RefCounter<T> = Owned.RefCounter<T>

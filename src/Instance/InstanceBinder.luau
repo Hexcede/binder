@@ -13,6 +13,7 @@ local Types = require(script.Parent.Parent.Types)
 type Cleanup = Types.Cleanup
 
 type Lifetime = Types.Lifetime
+type LifetimeMapper<K> = Types.LifetimeMapper<K>
 
 type Constructor<T, B> = Types.Constructor<T, B>
 type Binder<T, B> = Types.Binder<T, B>
@@ -23,8 +24,8 @@ local GenericBinder = require(script.Parent.Parent.Generic.GenericBinder)
 
 local WEAK_KEYS = table.freeze({ __mode = "k" })
 
-local function InstanceBinder<B>(constructor: Constructor<Instance, B>, parentLifetime: Lifetime?): InstanceBinder<B>
-    local binder = GenericBinder(constructor, parentLifetime)
+local function InstanceBinder<B>(constructor: Constructor<Instance, B>, lifetimeMapper: LifetimeMapper<Instance>?): InstanceBinder<B>
+    local binder = GenericBinder(constructor, lifetimeMapper)
 
     -- A map of unique added/removed signals referencing a target instance
     local signalReferences = setmetatable({}, WEAK_KEYS)
