@@ -4,177 +4,176 @@
 local Packages = script.Parent.Parent.Parent
 
 local Observe = require(Packages.Observe)
-local Signal = require(Packages.Signal)
+local Future = require(Packages.Future)
+local Owned = require(Packages.Owned)
 
 local Types = require(script.Parent.Parent.Types)
 
 type Signal<T...> = Types.Signal<T...>
+type Future<T...> = Types.Future<T...>
 
 type Cleanup = Types.Cleanup
+
+type Lifetime = Types.Lifetime
+
+type RefCounter<T> = Types.RefCounter<T>
+
+type Mapper<K, V> = Types.Mapper<K, V>
 
 type Constructor<T, B> = Types.Constructor<T, B>
 type Binder<T, B> = Types.Binder<T, B>
 
-local WEAK_KEYS = table.freeze({ __mode = "k" })
+local OwnedSignal = require(script.Parent.Parent.Owned.OwnedSignal)
 
-local function GenericBinder<T, B>(constructor: Constructor<T, B>): Binder<T, B>
-    local addedSignals: { [T]: Signal<B> } = setmetatable({}, WEAK_KEYS) :: any
-    local removedSignals: { [T]: Signal<B> } = setmetatable({}, WEAK_KEYS) :: any
+local function GenericBinder<T, B>(constructor: Constructor<T, B>, parentLifetime: Lifetime?): Binder<T, B>
+    local lifetime = Owned.Lifetime(parentLifetime)
 
-    local bindings = {}
-    local unbinders = {}
+    local addedSignals = Owned.Mapper(lifetime, OwnedSignal)
+    local removedSignals = Owned.Mapper(lifetime, OwnedSignal)
 
-    local refCounts = {}
+    local bindingsMapper = Owned.Mapper(lifetime, function(object: T, lifetime: Lifetime): Future<B>
+        local function fireAdded(binding: B)
+            if addedSignals.Has(object) then
+                addedSignals.Add(object):Fire(binding)
+            end
+        end
 
-    local function Has(object: T): boolean
-        return not not unbinders[object]
+        local function fireRemoved(binding: B)
+            if removedSignals.Has(object) then
+                removedSignals.Add(object):Fire(binding)
+            end
+        end
+
+        local constructorThread: thread
+
+        local future: Future<B> = Future.new(function()
+            -- We should only construct the object after its been mapped or we'll stack overflow, so we need to wait for that
+            -- TODO: Maybe implement this logic as e.g. AsyncMapper?
+            constructorThread = coroutine.running()
+            coroutine.yield()
+
+            local binding, cleanup = constructor(object)
+
+            if cleanup then
+                lifetime.Add(cleanup)
+            end
+
+            return binding
+        end)
+
+        local function fireSignals(binding: B)
+            if not lifetime.IsAlive() then
+                return
+            end
+
+            fireAdded(binding)
+
+            lifetime.Add(function()
+                fireRemoved(binding)
+            end)
+        end
+
+        return future, function()
+            -- Actually begin constructing the object
+            task.spawn(constructorThread)
+            future:After(fireSignals)
+        end
+    end)
+
+    local function Has(object: T)
+        if not bindingsMapper.Has(object) then
+            return false
+        end
+
+        return true
     end
+
+    local Remove = bindingsMapper.Drop
+
+    local GetAddedSignal = addedSignals.Use
+    local GetRemovedSignal = removedSignals.Use
 
     local function Get(object: T): B?
-        return bindings[object]
+        if not Has(object) then
+            return nil
+        end
+
+        local future = bindingsMapper.Get(object)
+
+        if not future then
+            return nil
+        end
+
+        if future:IsPending() then
+            return nil
+        end
+
+        return future:Unwrap()
     end
 
-    local function Add(object: T): B
-        if Has(object) then
-            return Get(object) :: B
-        end
+    local AddReference = bindingsMapper.AddReference
+    local Add = bindingsMapper.Add
 
-        local binding, cleanup = constructor(object)
-
-        local function unbind()
-            if cleanup then
-                cleanup()
-                cleanup = nil
-            end
-
-            local removedSignal = removedSignals[object]
-
-            if removedSignal then
-                removedSignal:Fire(binding)
-            end
-
-            refCounts[object] = nil
-
-            bindings[object] = nil
-            unbinders[object] = nil
-        end
-
-        bindings[object] = binding
-        unbinders[object] = unbind
-
-        local addedSignal = addedSignals[object]
-
-        if addedSignal then
-            addedSignal:Fire(binding)
-        end
-
-        return binding
-    end
-
-    local function Remove(object: T): ()
-        local unbind = unbinders[object]
-
-        if not unbind then
-            return
-        end
-
-        unbind()
-    end
-
-    local function GetAddedSignal(object: T): Signal<B>
-        local addedSignal = addedSignals[object]
-
-        if addedSignal then
-            return addedSignal
-        end
-
-        local signal = Signal.new()
-
-        addedSignals[object] = signal
-
-        return signal
-    end
-
-    local function GetRemovedSignal(object: T): Signal<B>
-        local removedSignal = removedSignals[object]
-
-        if removedSignal then
-            return removedSignal
-        end
-
-        local signal = Signal.new()
-
-        removedSignals[object] = signal
-
-        return signal
+    local function AddAsync(object: T): B
+        return Add(object):Await()
     end
 
     local function ObserveBinder(object: T, callback: (binder: B) -> Cleanup?): Cleanup
-        local addedSignal = GetAddedSignal(object)
-        local removedSignal = GetRemovedSignal(object)
+        local binderLifetime = Owned.Lifetime(lifetime)
 
-        return Observe.SetClearSignals(Get(object), addedSignal, removedSignal, function(binder: B?)
+        local addedSignal = addedSignals.Use(object, binderLifetime)
+        local removedSignal = removedSignals.Use(object, binderLifetime)
+
+        binderLifetime.Add(Observe.SetClearSignals(Get(object), addedSignal, removedSignal, function(binder: B?)
             if not binder then
                 return
             end
 
             return callback(binder)
-        end)
+        end))
+
+        return binderLifetime.Drop
     end
 
-    local function Use(object: T): (Cleanup, B)
-        local binder = Add(object)
+    local function Await(object: T): B
+        local addedSignal = GetAddedSignal(object)
 
-        -- Increment the reference count for the object
-        refCounts[object] = (refCounts[object] or 0) + 1
-
-        local isCleaned = false
-
-        local function cleanup()
-            if isCleaned then
-                return
-            end
-
-            isCleaned = true
-
-            if not refCounts[object] then
-                return
-            end
-
-            -- Decrement the reference count for the object
-            local refCount = refCounts[object] - 1
-
-            refCounts[object] = refCount
-
-            if refCount > 0 then
-                return
-            end
-
-            -- Defer & clean up the object if there are no remaining references
-            task.defer(function()
-                if refCounts[object] > 0 then
-                    return
-                end
-
-                Remove(object)
-            end)
+        while not Has(object) do
+            addedSignal:Wait()
         end
 
-        return cleanup, binder
+        return Add(object):Await()
+    end
+
+    local function Use(lifetime: Lifetime, object: T): B
+        local bindingRef = AddReference(object)
+
+        return (bindingRef.Use(lifetime)):Await()
+    end
+
+    local function Bind(object: T): (Cleanup, B)
+        local bindingRef = AddReference(object)
+        local future, removeRef = bindingRef.Use()
+
+        return removeRef, future:Await()
     end
 
     local self = {
         Has = Has,
         Get = Get,
+        Await = Await,
 
+        AddReference = AddReference,
+        Add = Add,
+        AddAsync = AddAsync,
         Use = Use,
+        Bind = Bind,
 
         GetAddedSignal = GetAddedSignal,
         GetRemovedSignal = GetRemovedSignal,
 
         Observe = ObserveBinder,
 
-        Add = Add,
         Remove = Remove,
     }
 

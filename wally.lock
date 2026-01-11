@@ -9,8 +9,23 @@ dependencies = []
 
 [[package]]
 name = "hexcede/binder"
-version = "0.2.0-dev1"
-dependencies = [["Observe", "4812571/observe@0.2.6"], ["Signal", "sleitnick/signal@2.0.3"]]
+version = "0.2.2"
+dependencies = [["Future", "red-blox/future@1.0.1"], ["Observe", "4812571/observe@0.2.6"], ["Owned", "hexcede/owned@0.1.0"], ["Signal", "sleitnick/signal@2.0.3"]]
+
+[[package]]
+name = "hexcede/owned"
+version = "0.1.0"
+dependencies = []
+
+[[package]]
+name = "red-blox/future"
+version = "1.0.1"
+dependencies = [["Spawn", "red-blox/spawn@1.1.0"]]
+
+[[package]]
+name = "red-blox/spawn"
+version = "1.1.0"
+dependencies = []
 
 [[package]]
 name = "sleitnick/signal"
