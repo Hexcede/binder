@@ -1,6 +1,6 @@
 [package]
 name = "hexcede/binder"
-version = "0.3.0-dev"
+version = "0.3.0-dev1"
 authors = ["Hexcede"]
 registry = "https://github.com/UpliftGames/wally-index"
 realm = "shared"
