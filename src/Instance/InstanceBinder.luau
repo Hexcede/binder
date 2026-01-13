@@ -44,8 +44,9 @@ local function InstanceBinder<B>(constructor: Constructor<Instance, B>, lifetime
 
                 if bindingLifetime then
                     bindingLifetime.Drop()
-                    bindingLifetime = Lifetime(lifetime)
                 end
+
+                bindingLifetime = Lifetime(lifetime)
 
                 binder.Use(bindingLifetime, instance)
             end
