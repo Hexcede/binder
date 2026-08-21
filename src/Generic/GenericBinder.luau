@@ -152,7 +152,15 @@ local function GenericBinder<T, B>(constructor: Constructor<T, B>): Binder<T, B>
 
             -- Defer & clean up the object if there are no remaining references
             task.defer(function()
-                if refCounts[object] > 0 then
+                -- A nil count means the binder was already removed between this cleanup and the
+                -- deferred check, so there is nothing left to do. The usual path is two
+                -- use/release cycles in one frame: release -> 0 -> defer#1, Use -> 1,
+                -- release -> 0 -> defer#2; defer#1 removes and nils the count, then defer#2
+                -- arrives to find it gone. An explicit `Remove` gets there too. Comparing nil
+                -- to a number here would throw.
+                local remaining = refCounts[object]
+
+                if remaining == nil or remaining > 0 then
                     return
                 end
 

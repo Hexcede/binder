@@ -18,7 +18,10 @@ export type Binder<T, B> = {
     Get: (object: T) -> B?,
 
     --- Creates or retrieves the binder for the object and retains a reference to it.
-    --- Once no more references to the binder exist it will be garbage collected.
+    --- References are counted, not weak: the binder is removed once the last reference is
+    --- released, on a deferred tick so that a release immediately followed by another `Use`
+    --- (an instance reparenting, for example) does not tear the binder down and rebuild it.
+    --- Note `Remove` ignores the count and drops the binder even while references are held.
     --- @return A cleanup function which releases the used binder reference.
     --- @return The instantiated binder.
     Use: (object: T) -> (Cleanup, B),

@@ -47,12 +47,15 @@ local function InstanceBinder<B>(constructor: Constructor<Instance, B>): Instanc
             local cleanup: Cleanup?
 
             local function updateAncestry()
-                if not instance:IsDescendantOf(container) then
-                    return
-                end
-
+                -- Release unconditionally: leaving the container must drop the binder rather than
+                -- just skip re-binding, and a move within the container re-uses it below (the
+                -- deferred refcount teardown means that does not actually rebuild it).
                 if cleanup then
                     cleanup()
+                end
+
+                if not instance:IsDescendantOf(container) then
+                    return
                 end
 
                 local cleanupBinder = binder.Use(instance)
@@ -117,6 +120,20 @@ local function InstanceBinder<B>(constructor: Constructor<Instance, B>): Instanc
             end
         end
 
+        -- Drop the current observation. Called both when retargeting to a different ancestor and
+        -- when the walk finds no bound ancestor at all -- the latter is why this exists: without
+        -- it, an instance reparented under an unbound ancestor keeps its previous binding alive
+        -- and never runs the caller's cleanup.
+        local function releaseObserver()
+            if cleanupBinderObserver then
+                cleanupBinderObserver()
+                cleanupBinderObserver = nil
+            end
+
+            lastInstance = nil
+            lastBinder = nil
+        end
+
         local function updateTarget()
             if isCleaned then
                 return
@@ -130,6 +147,7 @@ local function InstanceBinder<B>(constructor: Constructor<Instance, B>): Instanc
                 local parent = current.Parent
 
                 if not parent then
+                    releaseObserver()
                     return
                 end
 
@@ -142,12 +160,9 @@ local function InstanceBinder<B>(constructor: Constructor<Instance, B>): Instanc
                         break
                     end
 
-                    if cleanupBinderObserver then
-                        cleanupBinderObserver()
-                    end
+                    releaseObserver()
 
                     lastInstance = current
-                    lastBinder = nil
 
                     cleanupBinderObserver = binder.Observe(current, function(binder)
                         lastBinder = binder
